@@ -24,6 +24,8 @@ type Meta struct {
 	Cursor string `json:"cursor"`
 }
 
+const maxResultsLimit = 500
+
 // Source is the passive scraping agent
 type Source struct {
 	apiKeys   []string
@@ -32,6 +34,12 @@ type Source struct {
 	results   int
 	requests  int
 	skipped   bool
+	maxResults int
+}
+
+// SetMaxResults sets the maximum number of results to return
+func (s *Source) SetMaxResults(max int) {
+	s.maxResults = max
 }
 
 // Run function returns all subdomains found with the service
@@ -91,6 +99,9 @@ func (s *Source) Run(ctx context.Context, domain string, session *subscraping.Se
 					return
 				case results <- subscraping.Result{Source: s.Name(), Type: subscraping.Subdomain, Value: subdomain.Id}:
 					s.results++
+				}
+				if s.maxResults > 0 && s.results >= s.maxResults {
+					return
 				}
 			}
 			cursor = data.Meta.Cursor

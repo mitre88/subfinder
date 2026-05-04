@@ -81,6 +81,11 @@ type SubdomainExtractor interface {
 	Extract(text string) []string
 }
 
+// MaxResultsLimiter is an optional interface for sources that support limiting results
+type MaxResultsLimiter interface {
+	SetMaxResults(max int)
+}
+
 // Session is the option passed to the source, an option is created
 // uniquely for each source.
 type Session struct {

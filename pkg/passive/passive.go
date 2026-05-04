@@ -14,6 +14,8 @@ import (
 	mapsutil "github.com/projectdiscovery/utils/maps"
 )
 
+const maxResultsLimit = 500
+
 type EnumerationOptions struct {
 	customRateLimiter *subscraping.CustomRateLimit
 }
@@ -43,11 +45,44 @@ func (a *Agent) EnumerateSubdomainsWithCtx(ctx context.Context, domain string, p
 			enumerateOption(&enumerateOptions)
 		}
 
-		multiRateLimiter, err := a.buildMultiRateLimiter(ctx, rateLimit, enumerateOptions.customRateLimiter)
+multiRateLimiter, err := a.buildMultiRateLimiter(ctx, rateLimit, enumerateOptions.customRateLimiter)
 		if err != nil {
 			results <- subscraping.Result{
 				Type: subscraping.Error, Error: fmt.Errorf("could not init multi rate limiter for %s: %s", domain, err),
 			}
+			return
+		}
+		session, err := subscraping.NewSession(domain, proxy, multiRateLimiter, timeout)
+		if err != nil {
+			results <- subscraping.Result{
+				Type: subscraping.Error, Error: fmt.Errorf("could not init passive session for %s: %s", domain, err),
+			}
+			return
+		}
+		defer session.Close()
+
+		ctx, cancel := context.WithTimeout(ctx, maxEnumTime)
+
+		wg := &sync.WaitGroup{}
+		// Run each source in parallel on the target domain
+		for _, runner := range a.sources {
+			wg.Add(1)
+			go func(source subscraping.Source) {
+				defer wg.Done()
+				// Set max results limit for sources that support it (e.g., virustotal free API)
+				if limiter, ok := source.(subscraping.MaxResultsLimiter); ok {
+					limiter.SetMaxResults(maxResultsLimit)
+				}
+				ctxWithValue := context.WithValue(ctx, subscraping.CtxSourceArg, source.Name())
+				for resp := range source.Run(ctxWithValue, domain, session) {
+					select {
+					case <-ctx.Done():
+						return
+					case results <- resp:
+					}
+				}
+			}(runner)
+		}
 			return
 		}
 		session, err := subscraping.NewSession(domain, proxy, multiRateLimiter, timeout)
